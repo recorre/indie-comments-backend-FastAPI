@@ -1,0 +1,479 @@
+import requests
+import json
+from typing import Dict, Any
+
+# --- CONFIGURAÇÃO CRÍTICA (Mantenha seus valores) ---
+BASE_URL = "https://openapi.nocodebackend.com"
+INSTANCE_NAME = "SUA_INSTANCIA_DO_NOCDE_AQUI" 
+API_KEY_NOCDE = "SUA_CHAVE_DE_ACESSO_REAL_DO_NOCDE_AQUI" 
+JOIN_VIEW_NAME = "admin_comments_view" 
+
+HEADERS = {
+    "Content-Type": "application/json",
+    "Authorization": f"Bearer {API_KEY_NOCDE}" 
+}
+
+# Funções create_record, search_records, etc. (Mantenha as suas definições)
+# ... [Definições das funções create_record, delete_record, search_records] ...
+
+def create_record(table_name: str, data: Dict[str, Any]) -> Optional[int]:
+    # ... (Código da função create_record) ...
+    url = f"{BASE_URL}/create/{table_name}?Instance={INSTANCE_NAME}"
+    payload = data.copy()
+    if table_name == "comments" and "created_at" in payload: del payload["created_at"]
+    payload = {k: v for k, v in payload.items() if v is not None}
+    
+    # Suprimindo prints de sucesso para focar no resultado do teste
+    try:
+        response = requests.post(url, headers=HEADERS, data=json.dumps(payload))
+        response.raise_for_status() 
+        return int(response.json().get('id') or response.json().get('ID'))
+    except:
+        return None
+
+def search_records(table_name: str, filters: Dict[str, Any] = None) -> list:
+    url = f"{BASE_URL}/search/{table_name}?Instance={INSTANCE_NAME}"
+    if filters is None: filters = {}
+    try:
+        response = requests.post(url, headers=HEADERS, json=filters)
+        response.raise_for_status()
+        return response.json().get('data') or response.json()
+    except:
+        return []
+
+# =========================================================================
+# FLUXO DE CRIAÇÃO DE DADOS MOCK PARA TESTE JOIN
+# =========================================================================
+
+# 1. CRIAR NOVO USUÁRIO (TESTER)
+TESTER_API_KEY = "HACKATHON-DEV-TESTER-API-KEY"
+tester_data = {
+    "name": "Dev Tester",
+    "email": "devtester@final.com", 
+    "password_hash": "a1b2c3d4e5f6g7h8i9j0",
+    "api_key": TESTER_API_KEY, 
+    "plan_level": "supporter",
+    "is_supporter": 1
+}
+TESTER_ID = create_record("users", tester_data)
+
+
+# 2. CRIAR THREAD
+if TESTER_ID:
+    thread_data = {
+        "usuario_proprietario_id": TESTER_ID,
+        "external_page_id": "test-join-page",
+        "url": "https://tester.com/join",
+        "title": "Página de Teste de JOIN"
+    }
+    THREAD_ID_TESTE = create_record("threads", thread_data)
+
+# 3. CRIAR COMENTÁRIO PENDENTE
+if THREAD_ID_TESTE:
+    comment_data = {
+        "thread_referencia_id": THREAD_ID_TESTE,
+        "parent_referencia_id": None,
+        "author_name": "Pendencia",
+        "content": "Este é o comentário PENDENTE que o JOIN deve encontrar.",
+        "is_approved": 0 
+    }
+    create_record("comments", comment_data)
+
+
+# =========================================================================
+# 4. TESTE DE JOIN VIEW (ISOLADO)
+# =========================================================================
+print("\n" + "="*70)
+print("TESTE ISOLADO: BUSCA COM JOIN VIEW")
+print("==================================================")
+
+# Filtros: 1. API Key do usuário (para segurança/posse) 2. is_approved=0 (pendente)
+FILTROS_ADMIN = {
+    'users.api_key': TESTER_API_KEY, 
+    'comments.is_approved': 0
+}
+
+join_results = search_records(JOIN_VIEW_NAME, FILTROS_ADMIN)
+
+if join_results and len(join_results) == 1:
+    print("✅ SUCESSO! A JOIN VIEW está funcionando e encontrou o comentário pendente.")
+    print("   Otimização do Dashboard Admin VALIDADA.")
+    print(f"   Nome do Usuário: {join_results[0].get('users.name')}")
+    print(f"   Conteúdo: {join_results[0].get('comments.content')}")
+elif join_results:
+    print(f"❌ FALHA. A View retornou {len(join_results)} resultados. Esperado: 1.")
+else:
+    print(f"❌ FALHA. A JOIN VIEW retornou 0 resultados. Verifique o nome '{JOIN_VIEW_NAME}'.")
+
+print("==================================================")
+
+import requests
+import json
+from typing import Optional, Dict, Any
+
+# --- CONFIGURAÇÃO CRÍTICA: SUBSTITUA SEUS VALORES REAIS AQUI ---
+BASE_URL = "https://openapi.nocodebackend.com"
+INSTANCE_NAME = "SUA_INSTANCIA_DO_NOCDE_AQUI" 
+API_KEY_NOCDE = "SUA_CHAVE_DE_ACESSO_REAL_DO_NOCDE_AQUI" 
+
+# VARIÁVEL GLOBAL FALTANTE - DEFINIÇÃO CORRETA
+JOIN_VIEW_NAME = "admin_comments_view" 
+
+HEADERS = {
+    "Content-Type": "application/json",
+    "Authorization": f"Bearer {API_KEY_NOCDE}" 
+}
+# -----------------------------------------------------------------
+
+# Variáveis para IDs (Use novos dados de usuário se for executar novamente do zero!)
+CHRIS_ID = None
+THREAD_1_ID = None
+
+# ... [Mantenha a definição das funções create_record, delete_record e search_records exatamente como na sua última versão, pois o erro não estava nelas] ...
+
+def create_record(table_name: str, data: Dict[str, Any]) -> Optional[int]:
+    # ... (Código da função create_record - Mantenha o original) ...
+    url = f"{BASE_URL}/create/{table_name}?Instance={INSTANCE_NAME}"
+    payload = data.copy()
+    
+    # Limpeza de payload:
+    if table_name == "comments":
+        # created_at é automático e parent_referencia_id usa None (null)
+        if "created_at" in payload: del payload["created_at"]
+            
+    # Remove campos None para garantir JSON limpo
+    payload = {k: v for k, v in payload.items() if v is not None}
+    
+    print(f"\nTentando criar {table_name}...")
+    try:
+        response = requests.post(url, headers=HEADERS, data=json.dumps(payload))
+        response.raise_for_status() 
+        
+        response_data = response.json()
+        new_id = response_data.get('id') or response_data.get('ID') or response_data.get('Id')
+        
+        if new_id:
+            print(f"✅ Sucesso ao criar {table_name}. ID gerado: {new_id}")
+            return int(new_id)
+        print(f"⚠️ Sucesso, mas ID não encontrado na resposta.")
+        return None
+            
+    except requests.exceptions.HTTPError as e:
+        print(f"❌ ERRO HTTP ao criar {table_name}. Status: {response.status_code}.")
+        print(f"   Mensagem do servidor: {response.text}")
+        return None
+    except Exception as e:
+        print(f"❌ ERRO Inesperado ao criar {table_name}: {e}")
+        return None
+
+def delete_record(table_name: str, record_id: int):
+    # ... (Código da função delete_record - Mantenha o original) ...
+    url = f"{BASE_URL}/delete/{table_name}/{record_id}?Instance={INSTANCE_NAME}"
+    print(f"\n[TESTE] Tentando deletar {table_name} com ID {record_id}...")
+    try:
+        requests.delete(url, headers=HEADERS).raise_for_status()
+        print(f"✅ Sucesso ao deletar {table_name} ID {record_id}.")
+    except Exception as e:
+        print(f"❌ FALHA ao deletar {table_name} ID {record_id}.")
+
+def search_records(table_name: str, filters: Dict[str, Any] = None) -> list:
+    # ... (Código da função search_records - Mantenha o original) ...
+    url = f"{BASE_URL}/search/{table_name}?Instance={INSTANCE_NAME}"
+    
+    if filters is None: filters = {}
+        
+    print(f"  Buscando em /{table_name} com filtros: {filters}")
+    try:
+        response = requests.post(url, headers=HEADERS, json=filters)
+        response.raise_for_status()
+        data = response.json().get('data') or response.json()
+        return data
+    except Exception as e:
+        return []
+
+# =========================================================================
+# FLUXO DE CRIAÇÃO DE DADOS MOCK (Pule a criação de Chris e Thread 1, se já existirem)
+# =========================================================================
+
+# NOTA: Para este teste, vamos assumir que CHRIS_ID e THREAD_1_ID já existem no banco
+# Se você rodar este código, ele CRIARÁ NOVOS REGISTROS. 
+# Se for apenas para testar o JOIN, rode SÓ a seção 4.
+
+
+# =========================================================================
+# 4. TESTES DE FUNCIONALIDADE (APENAS JOIN)
+# =========================================================================
+print("\n" + "="*70)
+print("4. TESTES DE FUNCIONALIDADE (JOIN VIEW Otimizada)")
+print("="*70)
+
+# Para rodar este teste, você precisa saber o API Key do Chris e um ID de Thread que ainda exista.
+# Se os IDs 4 e 1 foram deletados, use o ID de um usuário existente (ex: Bob=3)
+
+# Simulação de dados para o Teste B
+CHRIS_API_KEY = "HACKATHON-CHRIS-API-KEY-001" 
+CHRIS_ID_FINAL = 4 # ID gerado na última execução
+THREAD_ID_FINAL = 1 # ID deletado, mas se a busca por comments.is_approved=0 falhar, o erro estará na view.
+
+# B. TESTE DE JOINS (Usando a View 'admin_comments_view')
+print("\n--- TESTE B: BUSCA COM JOIN VIEW ---")
+
+# Vamos simular a busca do Dashboard Admin: "Me dê os comentários pendentes do usuário CHRIS"
+if CHRIS_ID_FINAL:
+    # Filtros: 1. API Key do usuário (para segurança/posse) 2. is_approved=0 (pendente)
+    FILTROS_ADMIN = {
+        'users.api_key': CHRIS_API_KEY, 
+        'comments.is_approved': 0
+    }
+    
+    join_results = search_records(JOIN_VIEW_NAME, FILTROS_ADMIN)
+
+    if join_results:
+        print(f"✅ SUCESSO: O JOIN VIEW '{JOIN_VIEW_NAME}' retornou {len(join_results)} comentário(s) pendente(s).")
+        print("   Isto confirma o endpoint otimizado do Dashboard Admin.")
+        
+        print("\nDetalhes dos Comentários Pendentes (obtidos em 1 chamada):")
+        for i, comment in enumerate(join_results):
+            # Imprimindo colunas de 3 tabelas diferentes
+            print(f"   {i+1}. Usuário: {comment.get('users.name')} (ID: {comment.get('users.id')})")
+            print(f"      Site: {comment.get('threads.title')} (URL: {comment.get('threads.url')})")
+            print(f"      Comentário: {comment.get('comments.content')[:50]}...")
+            print(f"      Aprovado: {'Não' if comment.get('comments.is_approved') == 0 else 'Sim'}")
+    else:
+        print(f"⚠️ AVISO: JOIN VIEW '{JOIN_VIEW_NAME}' retornou {len(join_results)} resultados. Isso pode ser porque o THREAD 1 foi deletado.")
+        # Tentativa de rodar o JOIN sem o filtro de API Key (apenas para debug)
+        FILTROS_DEBUG = {'comments.is_approved': 0}
+        debug_results = search_records(JOIN_VIEW_NAME, FILTROS_DEBUG)
+        
+        if debug_results:
+            print(f"   DEBUG: O JOIN VIEW sem filtro de API Key retornou {len(debug_results)} resultados. A View está OK, mas o seu filtro de posse está sendo afetado pela exclusão do thread.")
+        else:
+            print("❌ FALHA: A JOIN VIEW não retornou dados. Verifique se o nome da View e as colunas estão corretas.")
+
+print("\n" + "="*70)
+print("Fim do script de Recriação e Testes.")
+print("==================================================")
+
+import requests
+import json
+from typing import Optional, Dict, Any
+
+# --- CONFIGURAÇÃO CRÍTICA: SUBSTITUA SEUS VALORES REAIS AQUI ---
+BASE_URL = "https://openapi.nocodebackend.com"
+INSTANCE_NAME = "SUA_INSTANCIA_DO_NOCDE_AQUI" 
+API_KEY_NOCDE = "SUA_CHAVE_DE_ACESSO_REAL_DO_NOCDE_AQUI" 
+JOIN_VIEW_NAME = "admin_comments_view" # Nome da View criada no Passo Anterior
+
+HEADERS = {
+    "Content-Type": "application/json",
+    "Authorization": f"Bearer {API_KEY_NOCDE}" 
+}
+# -----------------------------------------------------------------
+
+# Variáveis para IDs
+CHRIS_ID = None
+THREAD_1_ID = None
+
+def create_record(table_name: str, data: Dict[str, Any]) -> Optional[int]:
+    """Chama a API /create/<table> no NoCodeBackend e retorna o ID gerado."""
+    url = f"{BASE_URL}/create/{table_name}?Instance={INSTANCE_NAME}"
+    payload = data.copy()
+    
+    # Limpeza de payload:
+    if table_name == "comments":
+        # created_at é automático e parent_referencia_id usa None (null)
+        if "created_at" in payload: del payload["created_at"]
+            
+    # Remove campos None para garantir JSON limpo (necessário, mas NULL pode ser enviado se o campo for nulo)
+    payload = {k: v for k, v in payload.items() if v is not None}
+    
+    print(f"\nTentando criar {table_name}...")
+    try:
+        response = requests.post(url, headers=HEADERS, data=json.dumps(payload))
+        response.raise_for_status() 
+        
+        response_data = response.json()
+        new_id = response_data.get('id') or response_data.get('ID') or response_data.get('Id')
+        
+        if new_id:
+            print(f"✅ Sucesso ao criar {table_name}. ID gerado: {new_id}")
+            return int(new_id)
+        print(f"⚠️ Sucesso, mas ID não encontrado na resposta.")
+        return None
+            
+    except requests.exceptions.HTTPError as e:
+        print(f"❌ ERRO HTTP ao criar {table_name}. Status: {response.status_code}.")
+        print(f"   Mensagem do servidor: {response.text}")
+        return None
+    except Exception as e:
+        print(f"❌ ERRO Inesperado ao criar {table_name}: {e}")
+        return None
+
+def delete_record(table_name: str, record_id: int):
+    """Chama a API /delete/<table>/{id} no NoCodeBackend."""
+    url = f"{BASE_URL}/delete/{table_name}/{record_id}?Instance={INSTANCE_NAME}"
+    print(f"\n[TESTE] Tentando deletar {table_name} com ID {record_id}...")
+    try:
+        requests.delete(url, headers=HEADERS).raise_for_status()
+        print(f"✅ Sucesso ao deletar {table_name} ID {record_id}.")
+    except Exception as e:
+        print(f"❌ FALHA ao deletar {table_name} ID {record_id}.")
+
+def search_records(table_name: str, filters: Dict[str, Any] = None) -> list:
+    """Chama a API /search/<table> ou /search/view para verificar os dados."""
+    url = f"{BASE_URL}/search/{table_name}?Instance={INSTANCE_NAME}"
+    
+    # Para o JOIN VIEW, filtramos por is_approved=0 para encontrar pendentes
+    if filters is None: filters = {}
+        
+    print(f"  Buscando em /{table_name} com filtros: {filters}")
+    try:
+        response = requests.post(url, headers=HEADERS, json=filters)
+        response.raise_for_status()
+        data = response.json().get('data') or response.json()
+        return data
+    except Exception as e:
+        # Se a busca falhar (ex: thread deletado), retornamos lista vazia.
+        return []
+
+# =========================================================================
+# FLUXO DE CRIAÇÃO DE DADOS MOCK 
+# =========================================================================
+
+# 1. CRIAR NOVO USUÁRIO (CHRIS)
+print("\n" + "="*50)
+print("1. CRIANDO NOVO USUÁRIO 'CHRIS'")
+print("="*50)
+chris_data = {
+    "name": "Chris Dev",
+    "email": "chris@finaltest.com", 
+    "password_hash": "k2l3m4n5o6p7q8r9s0t1",
+    "api_key": "HACKATHON-CHRIS-API-KEY-001", 
+    "plan_level": "free",
+    "is_supporter": 0
+}
+CHRIS_ID = create_record("users", chris_data)
+
+
+# 2. CRIAR THREADS/SITES para CHRIS
+if CHRIS_ID:
+    print("\n" + "="*50)
+    print(f"2. CRIANDO THREADS (SITES) para o usuário ID: {CHRIS_ID}")
+    print("="*50)
+    
+    # ATENÇÃO: Usando o novo nome da coluna: usuario_proprietario_id
+    thread_1_data = {
+        "usuario_proprietario_id": CHRIS_ID,
+        "external_page_id": "test-final-api",
+        "url": "https://chrisblog.com/final",
+        "title": "Teste Final de Migração"
+    }
+    THREAD_1_ID = create_record("threads", thread_1_data)
+
+# 3. CRIAR COMENTÁRIOS para o Thread de CHRIS
+if THREAD_1_ID:
+    print("\n" + "="*50)
+    print(f"3. CRIANDO COMENTÁRIOS para o Thread ID: {THREAD_1_ID}")
+    print("="*50)
+    
+    # ATENÇÃO: Usando os novos nomes das colunas: thread_referencia_id, parent_referencia_id
+    
+    # Comentário 1: Nível 1 (Aprovado)
+    comment_1_data = {
+        "thread_referencia_id": THREAD_1_ID,
+        "parent_referencia_id": None, 
+        "author_name": "Gaia",
+        "author_email_hash": "hash-gaia",
+        "content": "Comentário APROVADO Nível 1.",
+        "is_approved": 1 
+    }
+    COMMENT_1_ID = create_record("comments", comment_1_data)
+
+    # Comentário 2: Nível 1 (Pendente - Moderação)
+    comment_2_data = {
+        "thread_referencia_id": THREAD_1_ID,
+        "parent_referencia_id": None,
+        "author_name": "Helena",
+        "author_email_hash": "hash-helena",
+        "content": "Comentário PENDENTE de Moderação.",
+        "is_approved": 0 
+    }
+    COMMENT_2_ID = create_record("comments", comment_2_data)
+
+    # Comentário 3: Nível 2 (Resposta ao Comentário 1 - Aprovado)
+    if COMMENT_1_ID:
+        comment_3_data = {
+            "thread_referencia_id": THREAD_1_ID,
+            "parent_referencia_id": COMMENT_1_ID, 
+            "author_name": "Iris",
+            "author_email_hash": "hash-iris",
+            "content": "Resposta APROVADA Nível 2.",
+            "is_approved": 1
+        }
+        create_record("comments", comment_3_data)
+
+
+# =========================================================================
+# 4. TESTES DE FUNCIONALIDADE
+# =========================================================================
+print("\n" + "="*70)
+print("4. TESTES DE FUNCIONALIDADE (INTEGRIDADE E JOINS)")
+print("="*70)
+
+
+# A. TESTE DE INTEGRIDADE (ON DELETE CASCADE)
+print("\n--- TESTE A: ON DELETE CASCADE ---")
+# O teste só é válido se o CREATE TABLE foi bem-sucedido.
+if THREAD_1_ID and CHRIS_ID:
+    comments_antes = search_records("comments", {'thread_referencia_id': THREAD_1_ID})
+    print(f"Contagem inicial de comentários no Thread {THREAD_1_ID}: {len(comments_antes)}")
+
+    # Ação: Deletar o Thread
+    delete_record("threads", THREAD_1_ID)
+
+    # Verificação Final
+    comments_depois = search_records("comments", {'thread_referencia_id': THREAD_1_ID})
+    
+    print(f"Contagem final de comentários após deletar o Thread {THREAD_1_ID}: {len(comments_depois)}")
+
+    if len(comments_depois) == 0:
+        print("✅ SUCESSO! ON DELETE CASCADE FUNCIONOU. A lógica do FastAPI NÃO é necessária para exclusão.")
+    else:
+        print(f"❌ FALHA. ON DELETE CASCADE NÃO FUNCIONOU. Você DEVE implementar a lógica de exclusão em cascata no FastAPI.")
+else:
+    print("Teste A ignorado pois a criação de dados falhou.")
+
+
+# B. TESTE DE JOINS (Usando a View 'admin_comments_view')
+print("\n--- TESTE B: BUSCA COM JOIN VIEW ---")
+
+# Vamos simular a busca do Dashboard Admin: "Me dê os comentários pendentes do usuário CHRIS"
+if CHRIS_ID:
+    # Filtros: 1. API Key do usuário (para segurança/posse) 2. is_approved=0 (pendente)
+    FILTROS_ADMIN = {
+        'users.api_key': chris_data['api_key'], 
+        'comments.is_approved': 0
+    }
+    
+    join_results = search_records(JOIN_VIEW_NAME, FILTROS_ADMIN)
+
+    if join_results:
+        print(f"✅ SUCESSO: O JOIN VIEW '{JOIN_VIEW_NAME}' retornou {len(join_results)} comentário(s) pendente(s).")
+        print("   Isto confirma o endpoint otimizado do Dashboard Admin.")
+        
+        print("\nDetalhes dos Comentários Pendentes (obtidos em 1 chamada):")
+        for i, comment in enumerate(join_results):
+            # Imprimindo colunas de 3 tabelas diferentes
+            print(f"   {i+1}. Usuário: {comment.get('users.name')} (ID: {comment.get('users.id')})")
+            print(f"      Site: {comment.get('threads.title')} (URL: {comment.get('threads.url')})")
+            print(f"      Comentário: {comment.get('comments.content')[:50]}...")
+            print(f"      Aprovado: {'Não' if comment.get('comments.is_approved') == 0 else 'Sim'}")
+    else:
+        print(f"❌ FALHA: O JOIN VIEW '{JOIN_VIEW_NAME}' não retornou o comentário pendente esperado.")
+else:
+    print("Teste B ignorado pois a criação de dados falhou.")
+
+
+print("\n" + "="*70)
+print("Fim do script de Recriação e Testes.")
+print("==================================================")

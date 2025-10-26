@@ -1,0 +1,759 @@
+Crie a estrutura de pastas do projeto FastAPI com a seguinte organização:
+
+fastapi-proxy/
+├── main.py
+├── requirements.txt
+├── .env.example
+├── app/
+│   ├── __init__.py
+│   ├── config.py
+│   ├── security.py
+│   ├── dependencies.py
+│   ├── database.py
+│   ├── utils.py
+│   ├── models/
+│   │   ├── __init__.py
+│   │   ├── user.py
+│   │   ├── thread.py
+│   │   └── comment.py
+│   └── routers/
+│       ├── __init__.py
+│       ├── auth.py
+│       ├── threads.py
+│       ├── comments.py
+│       └── admin.py
+
+Gere o conteúdo inicial de cada arquivo Python com imports básicos e estrutura vazia.
+```
+
+#### Prompt 1.2 - Arquivo de Configuração
+```
+No arquivo app/config.py, crie uma classe Settings usando pydantic_settings que carregue estas variáveis de ambiente:
+
+- NOCODEBACKEND_BASE_URL (padrão: "https://openapi.nocodebackend.com")
+- NOCODEBACKEND_API_KEY (obrigatório)
+- NOCODEBACKEND_INSTANCE (obrigatório)
+- SECRET_KEY (para geração de tokens)
+- ALLOWED_ORIGINS (lista de URLs para CORS, padrão: ["http://localhost:3000"])
+- CACHE_TTL_SECONDS (padrão: 60)
+
+Implemente validação para campos obrigatórios e exporte uma instância global `settings`.
+```
+
+#### Prompt 1.3 - Requirements.txt
+```
+Gere o arquivo requirements.txt com estas dependências:
+
+fastapi==0.104.1
+uvicorn[standard]==0.24.0
+pydantic==2.5.0
+pydantic-settings==2.1.0
+python-dotenv==1.0.0
+httpx==0.25.2
+bcrypt==4.1.1
+python-multipart==0.0.6
+
+Adicione comentários explicando o uso de cada biblioteca.
+```
+
+---
+
+### **FASE 2: Conexão com NoCodeBackend**
+
+#### Prompt 2.1 - Cliente HTTP para NoCodeBackend
+```
+No arquivo app/database.py, crie uma classe NoCodeBackendClient com estes métodos:
+
+1. __init__(self, base_url, api_key, instance_name)
+   - Configura httpx.AsyncClient com timeout de 30s
+   - Adiciona header Authorization: Bearer {api_key}
+
+2. async def search(self, table: str, filters: dict) -> list[dict]
+   - Faz POST para /search/{table}?Instance={instance}
+   - Body: filters (JSON)
+   - Retorna lista de registros ou lista vazia
+
+3. async def create(self, table: str, data: dict) -> dict
+   - Faz POST para /create/{table}?Instance={instance}
+   - Body: data (JSON)
+   - IMPORTANTE: Remove 'id' e 'created_at' do payload antes de enviar
+   - Retorna o registro criado
+
+4. async def update(self, table: str, id: int, data: dict) -> dict
+   - Faz PUT para /update/{table}/{id}?Instance={instance}
+   - Body: data (JSON)
+   - Retorna o registro atualizado
+
+5. async def delete(self, table: str, id: int) -> bool
+   - Faz DELETE para /delete/{table}/{id}?Instance={instance}
+   - Retorna True se sucesso, False se falha
+
+Adicione tratamento de exceções httpx e logging de erros.
+```
+
+#### Prompt 2.2 - Instância Global do Cliente
+```
+No final de app/database.py, adicione:
+
+from app.config import settings
+
+db_client = NoCodeBackendClient(
+    base_url=settings.NOCODEBACKEND_BASE_URL,
+    api_key=settings.NOCODEBACKEND_API_KEY,
+    instance_name=settings.NOCODEBACKEND_INSTANCE
+)
+
+Esta instância será importada pelos routers.
+```
+
+---
+
+### **FASE 3: Modelos Pydantic (Adaptados ao NoCodeBackend)**
+
+#### Prompt 3.1 - Modelos de Usuário
+```
+No arquivo app/models/user.py, crie estes modelos Pydantic:
+
+1. UserRegister (input):
+   - email: EmailStr
+   - password: str (min_length=8)
+
+2. UserInDB (representação interna):
+   - id: int
+   - email: str
+   - password_hash: str
+   - api_key: str
+   - plan_level: str = "free"
+   - is_supporter: int = 0
+   - max_sites: int = 3
+   - created_at: datetime (opcional, vem do banco)
+
+3. UserResponse (output para cliente):
+   - id: int
+   - email: str
+   - api_key: str
+   - plan_level: str
+   - max_sites: int
+   - created_at: datetime
+
+IMPORTANTE: UserInDB deve ter aliases para os campos do NoCodeBackend usando Field(alias=...).
+```
+
+#### Prompt 3.2 - Modelos de Thread
+```
+No arquivo app/models/thread.py, crie:
+
+1. ThreadCreate (input):
+   - thread_id: str (max_length=100)
+   - page_title: str | None = None
+   - page_url: str | None = None
+
+2. ThreadInDB:
+   - id: int
+   - thread_id: str
+   - usuario_proprietario_id: int (FK para users)
+   - page_title: str | None
+   - page_url: str | None
+   - is_active: int = 1
+   - moderation_enabled: int = 1
+   - created_at: datetime
+
+3. ThreadStatus (output público):
+   - exists: bool
+   - is_active: bool
+   - moderation_enabled: bool
+   - owner_plan: str
+   - comment_count: int
+
+Use Field(alias="usuario_proprietario_id") para mapear user_id no código.
+```
+
+#### Prompt 3.3 - Modelos de Comentário
+```
+No arquivo app/models/comment.py, crie:
+
+1. CommentCreate (input do widget):
+   - thread_id: str (identificador legível, não o ID numérico)
+   - author_name: str (max_length=100)
+   - author_email: EmailStr
+   - content: str (max_length=5000)
+   - parent_id: int | None = None (para respostas)
+
+2. CommentInDB:
+   - id: int
+   - thread_referencia_id: int (FK para threads)
+   - parent_referencia_id: int | None (FK para comments)
+   - author_name: str
+   - author_email: str
+   - content: str
+   - is_approved: int = 0
+   - created_at: datetime
+
+3. CommentPublic (output para widget):
+   - id: int
+   - author_name: str
+   - content: str
+   - created_at: datetime
+   - replies: list['CommentPublic'] = [] (aninhamento)
+
+Use Field(alias=...) para os campos FK do NoCodeBackend.
+```
+
+---
+
+### **FASE 4: Segurança e Autenticação**
+
+#### Prompt 4.1 - Módulo de Segurança
+```
+No arquivo app/security.py, implemente:
+
+1. generate_api_key() -> str
+   - Gera UUID4 como string
+   - Retorna token de 36 caracteres
+
+2. hash_password(password: str) -> str
+   - Usa bcrypt.hashpw() com salt=12
+   - Retorna hash como string
+
+3. verify_password(plain: str, hashed: str) -> bool
+   - Usa bcrypt.checkpw()
+   - Retorna True se senha correta
+
+4. async def check_email_exists(db_client, email: str) -> bool
+   - Busca no NoCodeBackend: db_client.search("users", {"email": email})
+   - Retorna True se lista não vazia
+
+5. async def check_api_key_exists(db_client, api_key: str) -> bool
+   - Similar ao email, busca por {"api_key": api_key}
+```
+
+#### Prompt 4.2 - Dependências FastAPI
+```
+No arquivo app/dependencies.py, crie:
+
+from fastapi import Header, HTTPException, status
+from app.database import db_client
+
+async def get_current_user(authorization: str = Header(...)) -> dict:
+    """
+    Extrai e valida API Key do header Authorization: Bearer <key>
+    Retorna dados completos do usuário ou levanta 401.
+    """
+    
+    # 1. Extrair token do header
+    if not authorization.startswith("Bearer "):
+        raise HTTPException(401, "Invalid authorization header")
+    
+    api_key = authorization.replace("Bearer ", "")
+    
+    # 2. Buscar usuário no NoCodeBackend
+    users = await db_client.search("users", {"api_key": api_key})
+    
+    if not users:
+        raise HTTPException(401, "Invalid API key")
+    
+    return users[0]  # Retorna primeiro usuário encontrado
+
+Esta dependência será usada em todas as rotas autenticadas.
+```
+
+---
+
+### **FASE 5: Rotas de Autenticação**
+
+#### Prompt 5.1 - Rota de Registro
+```
+No arquivo app/routers/auth.py, crie a rota POST /api/v1/auth/register:
+
+from fastapi import APIRouter, HTTPException, status
+from app.models.user import UserRegister, UserResponse
+from app.security import generate_api_key, hash_password, check_email_exists
+from app.database import db_client
+
+router = APIRouter(prefix="/api/v1/auth", tags=["Authentication"])
+
+@router.post("/register", response_model=UserResponse, status_code=201)
+async def register_user(user_data: UserRegister):
+    """
+    Registra novo usuário. Fluxo:
+    1. Verificar se email já existe (UNIQUE constraint manual)
+    2. Gerar API key única (loop até encontrar uma não existente)
+    3. Hash da senha
+    4. Criar usuário no NoCodeBackend
+    5. Retornar dados do usuário (sem password_hash)
+    """
+    
+    # 1. Verificar email duplicado
+    if await check_email_exists(db_client, user_data.email):
+        raise HTTPException(409, "Email already registered")
+    
+    # 2. Gerar API key única
+    api_key = generate_api_key()
+    while await check_api_key_exists(db_client, api_key):
+        api_key = generate_api_key()
+    
+    # 3. Hash da senha
+    password_hash = hash_password(user_data.password)
+    
+    # 4. Preparar payload (sem 'id' e 'created_at')
+    user_payload = {
+        "email": user_data.email,
+        "password_hash": password_hash,
+        "api_key": api_key,
+        "plan_level": "free",
+        "is_supporter": 0,
+        "max_sites": 3
+    }
+    
+    # 5. Criar no NoCodeBackend
+    created_user = await db_client.create("users", user_payload)
+    
+    # 6. Retornar resposta pública
+    return UserResponse(**created_user)
+
+Adicione tratamento de exceções para erro 500 do NoCodeBackend.
+```
+
+---
+
+### **FASE 6: Rotas de Threads (com Lazy Creation)**
+
+#### Prompt 6.1 - Criar/Obter Thread
+```
+No arquivo app/routers/threads.py, implemente:
+
+from fastapi import APIRouter, Depends, HTTPException
+from app.models.thread import ThreadCreate, ThreadInDB
+from app.dependencies import get_current_user
+from app.database import db_client
+
+router = APIRouter(prefix="/api/v1/threads", tags=["Threads"])
+
+@router.post("/", status_code=201)
+async def create_or_get_thread(
+    thread_data: ThreadCreate,
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    Lazy creation: cria thread se não existir e usuário tem créditos.
+    
+    Fluxo:
+    1. Buscar thread existente por thread_id
+    2. Se existe, retornar (200 OK)
+    3. Se não existe:
+       a. Contar threads do usuário
+       b. Verificar limite (max_sites)
+       c. Criar thread se dentro do limite
+    """
+    
+    # 1. Verificar se thread já existe
+    existing = await db_client.search("threads", {"thread_id": thread_data.thread_id})
+    
+    if existing:
+        return {"status": "exists", "thread": existing[0]}
+    
+    # 2. Contar threads do usuário
+    user_threads = await db_client.search("threads", {
+        "usuario_proprietario_id": current_user["id"]
+    })
+    
+    # 3. Verificar limite
+    if len(user_threads) >= current_user["max_sites"]:
+        raise HTTPException(403, f"Limit reached: {current_user['max_sites']} sites maximum")
+    
+    # 4. Criar thread
+    thread_payload = {
+        "thread_id": thread_data.thread_id,
+        "usuario_proprietario_id": current_user["id"],
+        "page_title": thread_data.page_title,
+        "page_url": thread_data.page_url,
+        "is_active": 1,
+        "moderation_enabled": 1
+    }
+    
+    created_thread = await db_client.create("threads", thread_payload)
+    
+    return {"status": "created", "thread": created_thread}
+
+Esta rota requer autenticação via API Key.
+```
+
+#### Prompt 6.2 - Status Público da Thread
+```
+Adicione ao mesmo arquivo app/routers/threads.py:
+
+@router.get("/{thread_id}/status")
+async def get_thread_status(thread_id: str):
+    """
+    Rota pública (sem autenticação) que retorna status da thread.
+    Usado pelo widget para mostrar feedback ao usuário.
+    """
+    
+    # 1. Buscar thread
+    threads = await db_client.search("threads", {"thread_id": thread_id})
+    
+    if not threads:
+        return {
+            "exists": False,
+            "is_active": False,
+            "moderation_enabled": False,
+            "owner_plan": None,
+            "comment_count": 0
+        }
+    
+    thread = threads[0]
+    
+    # 2. Buscar dados do proprietário
+    users = await db_client.search("users", {"id": thread["usuario_proprietario_id"]})
+    owner = users[0] if users else {}
+    
+    # 3. Contar comentários aprovados
+    comments = await db_client.search("comments", {
+        "thread_referencia_id": thread["id"],
+        "is_approved": 1
+    })
+    
+    return {
+        "exists": True,
+        "is_active": bool(thread["is_active"]),
+        "moderation_enabled": bool(thread["moderation_enabled"]),
+        "owner_plan": owner.get("plan_level", "unknown"),
+        "comment_count": len(comments)
+    }
+```
+
+---
+
+### **FASE 7: Rotas de Comentários (Público)**
+
+#### Prompt 7.1 - Listar Comentários Aprovados
+```
+No arquivo app/routers/comments.py, crie:
+
+from fastapi import APIRouter, Query
+from app.utils import build_comment_tree
+
+router = APIRouter(prefix="/api/v1/comments", tags=["Comments"])
+
+@router.get("/{thread_id}")
+async def get_comments(
+    thread_id: str,
+    limit: int = Query(50, le=100),
+    offset: int = Query(0, ge=0)
+):
+    """
+    Rota pública para o widget. Retorna comentários aprovados
+    com aninhamento (árvore de respostas).
+    
+    Fluxo:
+    1. Buscar thread por thread_id legível
+    2. Buscar comentários aprovados
+    3. Construir árvore de aninhamento
+    4. Aplicar paginação
+    """
+    
+    # 1. Resolver thread_id legível -> ID numérico
+    threads = await db_client.search("threads", {"thread_id": thread_id})
+    
+    if not threads:
+        return {"comments": [], "total": 0}
+    
+    thread_numeric_id = threads[0]["id"]
+    
+    # 2. Buscar comentários aprovados
+    all_comments = await db_client.search("comments", {
+        "thread_referencia_id": thread_numeric_id,
+        "is_approved": 1
+    })
+    
+    # 3. Construir árvore (função auxiliar)
+    comment_tree = build_comment_tree(all_comments)
+    
+    # 4. Paginação
+    paginated = comment_tree[offset:offset + limit]
+    
+    return {
+        "comments": paginated,
+        "total": len(comment_tree),
+        "limit": limit,
+        "offset": offset
+    }
+```
+
+#### Prompt 7.2 - Criar Comentário
+```
+Adicione ao mesmo arquivo:
+
+from app.models.comment import CommentCreate
+
+@router.post("/")
+async def create_comment(comment_data: CommentCreate):
+    """
+    Rota pública para criar comentário (usado pelo widget).
+    Sempre cria com is_approved=0 (moderação pendente).
+    """
+    
+    # 1. Resolver thread_id legível -> ID numérico
+    threads = await db_client.search("threads", {"thread_id": comment_data.thread_id})
+    
+    if not threads:
+        raise HTTPException(404, "Thread not found")
+    
+    thread = threads[0]
+    
+    if not thread["is_active"]:
+        raise HTTPException(403, "Comments disabled for this thread")
+    
+    # 2. Preparar payload
+    comment_payload = {
+        "thread_referencia_id": thread["id"],
+        "parent_referencia_id": comment_data.parent_id,  # None é válido
+        "author_name": comment_data.author_name,
+        "author_email": comment_data.author_email,
+        "content": comment_data.content,
+        "is_approved": 0  # Sempre pendente
+    }
+    
+    # 3. Criar no NoCodeBackend
+    created_comment = await db_client.create("comments", comment_payload)
+    
+    return {
+        "message": "Comment submitted for moderation",
+        "comment_id": created_comment["id"]
+    }
+```
+
+---
+
+### **FASE 8: Utilitário de Aninhamento**
+
+#### Prompt 8.1 - Função de Construção de Árvore
+```
+No arquivo app/utils.py, implemente:
+
+def build_comment_tree(flat_comments: list[dict]) -> list[dict]:
+    """
+    Converte lista flat de comentários em árvore aninhada.
+    
+    Estrutura de retorno:
+    [
+        {
+            "id": 1,
+            "author_name": "João",
+            "content": "Comentário pai",
+            "created_at": "2025-01-01T10:00:00",
+            "replies": [
+                {
+                    "id": 2,
+                    "author_name": "Maria",
+                    "content": "Resposta",
+                    "created_at": "2025-01-01T11:00:00",
+                    "replies": []
+                }
+            ]
+        }
+    ]
+    """
+    
+    # 1. Criar dicionário de lookup rápido
+    comment_dict = {c["id"]: {**c, "replies": []} for c in flat_comments}
+    
+    # 2. Construir árvore
+    tree = []
+    
+    for comment in flat_comments:
+        parent_id = comment.get("parent_referencia_id")
+        
+        if parent_id is None:
+            # Comentário raiz
+            tree.append(comment_dict[comment["id"]])
+        else:
+            # Comentário filho
+            if parent_id in comment_dict:
+                comment_dict[parent_id]["replies"].append(comment_dict[comment["id"]])
+    
+    # 3. Ordenar por data (mais recente primeiro)
+    tree.sort(key=lambda x: x["created_at"], reverse=True)
+    
+    return tree
+
+Adicione docstring explicando complexidade O(n).
+```
+
+---
+
+### **FASE 9: Rotas de Administração**
+
+#### Prompt 9.1 - Aprovar Comentário
+```
+No arquivo app/routers/admin.py, crie:
+
+from fastapi import APIRouter, Depends, HTTPException
+from app.dependencies import get_current_user
+from app.database import db_client
+
+router = APIRouter(prefix="/api/v1/admin", tags=["Admin"])
+
+@router.put("/comments/{comment_id}/approve")
+async def approve_comment(
+    comment_id: int,
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    Aprova comentário. Valida propriedade antes de aprovar.
+    
+    Fluxo:
+    1. Buscar comentário
+    2. Buscar thread do comentário
+    3. Verificar se thread pertence ao usuário autenticado
+    4. Atualizar is_approved para 1
+    """
+    
+    # 1. Buscar comentário
+    comments = await db_client.search("comments", {"id": comment_id})
+    
+    if not comments:
+        raise HTTPException(404, "Comment not found")
+    
+    comment = comments[0]
+    
+    # 2. Buscar thread
+    threads = await db_client.search("threads", {"id": comment["thread_referencia_id"]})
+    
+    if not threads:
+        raise HTTPException(404, "Thread not found")
+    
+    thread = threads[0]
+    
+    # 3. Verificar propriedade
+    if thread["usuario_proprietario_id"] != current_user["id"]:
+        raise HTTPException(403, "You can only moderate your own threads")
+    
+    # 4. Aprovar comentário
+    updated = await db_client.update("comments", comment_id, {"is_approved": 1})
+    
+    return {"message": "Comment approved", "comment": updated}
+```
+
+#### Prompt 9.2 - Listar Comentários Pendentes
+```
+Adicione ao mesmo arquivo:
+
+@router.get("/comments/pending")
+async def list_pending_comments(current_user: dict = Depends(get_current_user)):
+    """
+    Lista comentários pendentes de moderação do usuário autenticado.
+    Usa a Join View admin_comments_view do NoCodeBackend.
+    """
+    
+    # Buscar usando a view otimizada
+    pending_comments = await db_client.search("admin_comments_view", {
+        "users.api_key": current_user["api_key"],
+        "comments.is_approved": 0
+    })
+    
+    return {
+        "pending": pending_comments,
+        "count": len(pending_comments)
+    }
+
+IMPORTANTE: Esta rota assume que a view admin_comments_view foi criada
+no NoCodeBackend com INNER JOIN entre users, threads e comments.
+```
+
+---
+
+### **FASE 10: Compensação de ON DELETE CASCADE**
+
+#### Prompt 10.1 - Deletar Thread com Cascata Manual
+```
+Adicione ao arquivo app/routers/threads.py:
+
+@router.delete("/{thread_id}", status_code=204)
+async def delete_thread(
+    thread_id: str,
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    Deleta thread e seus comentários (cascata manual).
+    NoCodeBackend não suporta ON DELETE CASCADE.
+    
+    Fluxo:
+    1. Buscar thread
+    2. Verificar propriedade
+    3. Buscar TODOS os comentários da thread
+    4. Deletar comentários um por um
+    5. Deletar thread
+    """
+    
+    # 1. Buscar thread
+    threads = await db_client.search("threads", {"thread_id": thread_id})
+    
+    if not threads:
+        raise HTTPException(404, "Thread not found")
+    
+    thread = threads[0]
+    
+    # 2. Verificar propriedade
+    if thread["usuario_proprietario_id"] != current_user["id"]:
+        raise HTTPException(403, "You can only delete your own threads")
+    
+    # 3. Buscar comentários
+    comments = await db_client.search("comments", {
+        "thread_referencia_id": thread["id"]
+    })
+    
+    # 4. Deletar comentários (compensação de CASCADE)
+    for comment in comments:
+        await db_client.delete("comments", comment["id"])
+    
+    # 5. Deletar thread
+    await db_client.delete("threads", thread["id"])
+    
+    return {"message": f"Thread '{thread_id}' and {len(comments)} comments deleted"}
+
+Adicione logging para rastrear exclusões.
+```
+
+---
+
+### **FASE 11: Aplicação Principal e CORS**
+
+#### Prompt 11.1 - Main.py
+```
+No arquivo main.py, configure a aplicação FastAPI:
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from app.config import settings
+from app.routers import auth, threads, comments, admin
+
+app = FastAPI(
+    title="Indie Comments API",
+    version="1.0.0",
+    description="FastAPI proxy server for Indie Comments with NoCodeBackend"
+)
+
+# CORS para widget embarcado
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.ALLOWED_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Registrar routers
+app.include_router(auth.router)
+app.include_router(threads.router)
+app.include_router(comments.router)
+app.include_router(admin.router)
+
+# Health check
+@app.get("/health")
+async def health_check():
+    return {"status": "healthy", "backend": "NoCodeBackend"}
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)

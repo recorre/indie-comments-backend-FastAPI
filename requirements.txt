@@ -1,0 +1,9 @@
+fastapi  # Framework web assíncrono para APIs
+uvicorn[standard]  # Servidor ASGI para FastAPI
+pydantic[email]  # Validação de dados e modelos com suporte a email
+pydantic-settings  # Configurações via variáveis de ambiente
+python-dotenv  # Carregamento de .env
+httpx  # Cliente HTTP assíncrono para integração com NoCodeBackend
+bcrypt  # Hashing de senhas
+python-multipart  # Suporte a uploads multipart
+requests  # Cliente HTTP síncrono para testes
