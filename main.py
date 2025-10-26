@@ -1,34 +1,47 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from app.config import get_allowed_origins
-from app.routers import auth, threads, comments, admin
+import os
+import requests
 
-app = FastAPI(
-    title="Indie Comments API",
-    version="1.0.0",
-    description="FastAPI proxy server for Indie Comments with NoCodeBackend"
-)
+app = FastAPI()
 
-# Use a função para obter as origens processadas
-origins = get_allowed_origins()
-
+# CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins,
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-app.include_router(auth.router)
-app.include_router(threads.router)
-app.include_router(comments.router)
-app.include_router(admin.router)
+# Environment variable for API key
+NOCODEBACKEND_API_KEY = os.getenv("NOCODEBACKEND_API_KEY")
+
+@app.get("/")
+async def root():
+    return {"message": "Indie Comments Backend API"}
 
 @app.get("/health")
-async def health_check():
-    return {"status": "healthy", "backend": "NoCodeBackend"}
+async def health():
+    return {"status": "healthy"}
 
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+@app.get("/api/v1/threads/{thread_id}/status")
+async def get_thread_status(thread_id: str):
+    # Proxy to NoCodeBackend
+    headers = {"Authorization": f"Bearer {NOCODEBACKEND_API_KEY}"}
+    response = requests.get(f"https://api.nocodebackend.com/threads/{thread_id}/status", headers=headers)
+    return response.json()
+
+@app.get("/api/v1/comments/{thread_id}")
+async def get_comments(thread_id: str):
+    # Proxy to NoCodeBackend
+    headers = {"Authorization": f"Bearer {NOCODEBACKEND_API_KEY}"}
+    response = requests.get(f"https://api.nocodebackend.com/comments/{thread_id}", headers=headers)
+    return response.json()
+
+@app.post("/api/v1/comments/")
+async def create_comment(comment: dict):
+    # Proxy to NoCodeBackend
+    headers = {"Authorization": f"Bearer {NOCODEBACKEND_API_KEY}", "Content-Type": "application/json"}
+    response = requests.post("https://api.nocodebackend.com/comments/", json=comment, headers=headers)
+    return response.json()
